@@ -25,7 +25,6 @@ public class PlayerController : MonoBehaviour
     bool isMoving;
 
     // TODO: fix starting camera pitch being -23ish to starting at 0
-    // TODO: add .gitattributes for github
     void Awake()
     {
         controls = new PlayerControls();
