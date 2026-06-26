@@ -13,6 +13,9 @@ Assets/_Recovery/
 .vscode/
 
 # Unity cache / misc
+*.csproj
+*.sln
+*.slnx
 *.pidb
 *.booproj
 *.svd
