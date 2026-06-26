@@ -7,11 +7,9 @@ Obj/
 Build/
 Builds/
 Assets/_Recovery/
-
 # Visual Studio / VS Code
 .vs/
 .vscode/
-
 # Unity cache / misc
 *.pidb
 *.booproj
