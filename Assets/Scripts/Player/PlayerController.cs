@@ -1,111 +1,125 @@
-using Unity.VisualScripting;
-using UnityEditor.SearchService;
+using Unity.Collections;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 public class PlayerController : MonoBehaviour
 {
-    [Range(0, 1)][SerializeField] float mouseSensitivity = 0.05f;
-    [Range(1, 10)][SerializeField]float movementSpeed = 5f;
+    [SerializeField] InputManager input = null;
+
+    [Header("---Movement---")]
+    [Range(1, 250)][SerializeField] float movementSpeed = 30f;
+
+    [Header("---Camera Control---")]
+    [SerializeField] float cameraPitchSpeed = 10.0f;
+    [SerializeField] float cameraRotationSpeed = 10.0f;
+    [SerializeField] float playerLookLerpTime = 0.35f;
+    public Transform playerCamera = null;
+
+    [Header("---Headbob Control---")]
     [Range(1f, 10f)][SerializeField]float headbobSpeed = 10f;
-    [Range(0.03f, 0.08f)][SerializeField] float headbobAmplitude = 0.08f;
+    [Range(0f, 0.04f)][SerializeField] float headbobAmplitude = 0.04f;
     [SerializeField] bool headbobEnabled = true;
-    [SerializeField] LayerMask ignoreLayer;
-    public InputAction playerMovements;
-    public InputAction playerLook;
 
-    PlayerControls controls;
-    Vector2 moveDirection = Vector2.zero;
-    Vector3 basePosition = Vector3.zero;
-    Rigidbody rb;
-    Camera playerCamera;
-    float yaw;
-    float pitch;
+    Vector3 playerMovement = Vector3.zero;
+    Vector3 playerLook = Vector3.zero;
+    Vector3 previousPlayerLook = Vector3.zero;
+    Rigidbody rb = null;
     float bobTimer;
-    bool isMoving;
+    float cameraPitch = 0.0f;
 
-    // TODO: fix starting camera pitch being -23ish to starting at 0
     void Awake()
     {
-        controls = new PlayerControls();
         rb = GetComponent<Rigidbody>();
-        playerCamera = GetComponentInChildren<Camera>();
-    }
-    void OnEnable()
-    {
-        playerMovements = controls.Player.Move;
-        playerMovements.Enable();
-
-        playerLook = controls.Player.Look;
-        playerLook.Enable();
-    }
-    void OnDisable()
-    {
-        playerMovements.Disable();
-        playerLook.Disable();
     }
     void Start()
     {
+        if (rb == null)
+        {
+            Debug.Log("RigidBody not set");
+            return;
+        }
+        if (playerCamera == null)
+        {
+            Debug.Log("Camera not set");
+            return;
+        }
+        
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
-
-        basePosition = playerCamera.transform.localPosition;
-    }
-    void Update()
-    {
-        Movement();
-        MouseLook();
-        HeadBob();
     }
     void FixedUpdate()
     {
-        if (rb)
-        {
-            Vector3 velocity = rb.linearVelocity;
-            Vector3 move = transform.forward * moveDirection.y * movementSpeed + transform.right * moveDirection.x * movementSpeed;
-            Physics.Raycast(transform.position + Vector3.up * 0.5f, Vector3.down, out RaycastHit hit, 1.5f, ignoreLayer);
-            float angle = Vector3.Angle(Vector3.up, hit.normal);
-            if (angle < 45f)
-            {
-                move = Vector3.ProjectOnPlane(move, hit.normal);
-            }
-        
-            rb.linearVelocity = new Vector3(move.x, velocity.y, move.z);
+        playerMovement = GetMovementInput();
+        PlayerMoveInput();
 
-            isMoving = move.sqrMagnitude > 0.01f;
-        }
+        playerLook = GetLookInput();
+        PlayerLook();
+        MouseLook();
+
+        HeadBob();
+
+        rb.AddRelativeForce(playerMovement, ForceMode.Force);
+    }
+    Vector3 GetMovementInput()
+    {
+        return new Vector3(
+            x: input.moveDirection.x,
+            y: 0f,
+            z: input.moveDirection.y);
+    }
+    void PlayerMoveInput()
+    {
+        playerMovement = new Vector3(
+            x: playerMovement.x * movementSpeed * rb.mass,
+            y: playerMovement.y,
+            z: playerMovement.z * movementSpeed * rb.mass
+        );
+    }
+    Vector3 GetLookInput()
+    {
+        previousPlayerLook = playerLook;
+        playerLook = new Vector3(
+            x: input.lookDirection.x,
+            y: (input.invertMouseY ? -input.lookDirection.y : input.lookDirection.y),
+            z: 0.0f
+            );
+        return Vector3.Lerp(previousPlayerLook, playerLook * Time.deltaTime, playerLookLerpTime);
+    }
+    void PlayerLook()
+    {
+        rb.rotation = Quaternion.Euler(
+            x: 0.0f,
+            y: rb.rotation.eulerAngles.y + (playerLook.x * cameraRotationSpeed),
+            z: 0.0f
+            );
     }
     void MouseLook()
     {
-        Vector2 lookDirection = playerLook.ReadValue<Vector2>();
+        Vector3 rotationValues = playerCamera.rotation.eulerAngles;
+        cameraPitch += playerLook.y * cameraPitchSpeed;
+        cameraPitch = Mathf.Clamp(cameraPitch, -85f, 85f);
 
-        yaw += lookDirection.x * mouseSensitivity;
-        pitch -= lookDirection.y * mouseSensitivity;
-
-        pitch = Mathf.Clamp(pitch, -85f, 85f);
-
-        transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-
-        if (!playerCamera) return;
-        playerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-        
-    }
-    void Movement()
-    {
-        moveDirection = playerMovements.ReadValue<Vector2>();
+        playerCamera.rotation = Quaternion.Euler(
+            x: cameraPitch,
+            y: rotationValues.y,
+            z: rotationValues.z
+            );
     }
      void HeadBob()
     {
         if (!headbobEnabled) return;
-        if (isMoving)
+        if (input.MoveIsPressed)
         {
             bobTimer += Time.deltaTime * headbobSpeed;
             float bobOffset = Mathf.Sin(bobTimer) * headbobAmplitude;
 
-            Vector3 offset = new Vector3(0f, bobOffset, 0f);
-            Vector3 finalPosition = playerCamera.transform.localPosition;
-            finalPosition.y = basePosition.y + offset.y;
-            playerCamera.transform.localPosition = finalPosition;
+            Vector3 offset = new Vector3(
+                x: 0f,
+                y: bobOffset,
+                z: 0f
+                );
+            Vector3 finalPosition = playerCamera.localPosition;
+            finalPosition.y +=  offset.y;
+            playerCamera.localPosition = finalPosition;
         }
     }
 }
